@@ -1,0 +1,13 @@
+name = "meteo_snow_import"
+main = "index.js"
+compatibility_date = "2026-09-01"
+
+[triggers]
+crons = ["20 */3 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "meteo"
+database_id = "17e827ee-3f96-4ce9-b93c-be3cea624448"
+
+# Secret für /backfill (schreibend):  npx wrangler secret put SNOW_ADMIN_TOKEN
