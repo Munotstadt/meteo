@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Munotstadt Meteo · Schnee</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
+  :root{
+    --red:#E30613; --ink:#1a1a1a; --grey-900:#2b2b2b; --grey-600:#666; --grey-300:#d8d8d8; --grey-100:#f4f4f4;
+    --bg:#ffffff; --radius:6px; --gain:#1e7a34; --loss:#E30613; --snow:#2f6fb5; --band:#cfd9e8;
+  }
+  *{box-sizing:border-box;}
+  body{ margin:0; background:var(--bg); color:var(--ink); font-family:'Inter',sans-serif; font-size:15px; line-height:1.45; }
+  h1,h2,h3{ font-family:'Space Grotesk',sans-serif; font-weight:600; margin:0 0 .4em 0; }
+
+  header.topbar{ display:flex; align-items:center; justify-content:space-between; padding:14px 20px; border-bottom:2px solid var(--ink); }
+  header.topbar .brand{ font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:18px; }
+  header.topbar .brand span{ color:var(--red); }
+  nav.tabs{ display:flex; gap:4px; flex-wrap:wrap; }
+  nav.tabs a{ text-decoration:none; color:var(--ink); font-size:13px; font-weight:500; padding:7px 12px; border-radius:var(--radius); }
+  nav.tabs a.active, nav.tabs a:hover{ background:var(--grey-100); }
+
+  main{ max-width:1080px; margin:0 auto; padding:24px 20px 60px; }
+  .empty, .error{ padding:40px 10px; text-align:center; color:var(--grey-600); font-family:'IBM Plex Mono',monospace; font-size:13px; }
+  .error{ color:var(--loss); }
+
+  .cards{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; margin-bottom:28px; }
+  .card{
+    background:var(--grey-100); border:1px solid var(--grey-300); border-radius:var(--radius);
+    padding:12px 12px 10px; text-align:left; font:inherit; color:var(--ink); cursor:pointer;
+    transition:border-color .15s ease, background .15s ease;
+  }
+  .card:hover{ border-color:var(--grey-600); }
+  .card[aria-pressed="true"]{ background:#fff; border-color:var(--ink); box-shadow:0 0 0 1px var(--ink) inset; }
+  .card:focus-visible{ outline:2px solid var(--red); outline-offset:2px; }
+  .card .nm{ font-family:'Space Grotesk',sans-serif; font-weight:600; font-size:15px; }
+  .card .el{ font-family:'IBM Plex Mono',monospace; font-size:11px; color:var(--grey-600); }
+  .card .hs{ font-family:'IBM Plex Mono',monospace; font-size:26px; font-weight:600; margin:8px 0 2px; white-space:nowrap; }
+  .card .hs small{ font-size:13px; font-weight:500; color:var(--grey-600); }
+  .card .sub{ font-family:'IBM Plex Mono',monospace; font-size:11px; color:var(--grey-600); white-space:nowrap; }
+  .card .sub b{ font-weight:600; }
+  .up{ color:var(--gain); } .down{ color:var(--loss); }
+
+  .subsection-heading{
+    display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px 12px;
+    margin:0 0 16px; padding-bottom:14px; border-bottom:2px solid var(--red);
+  }
+  .subsection-heading h2{ font-size:20px; margin:0; }
+  .subsection-heading h2 .stand-badge{ font-family:'IBM Plex Mono',monospace; font-size:12px; font-weight:500; color:var(--grey-600); margin-left:8px; }
+  .history-title{ font-family:'IBM Plex Mono',monospace; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--red); margin:28px 0 8px; }
+
+  .chart-wrap{ position:relative; background:var(--grey-100); border:1px solid var(--grey-300); border-radius:var(--radius); padding:12px 8px 6px; }
+  .chart-wrap svg{ display:block; width:100%; height:auto; touch-action:pan-y; }
+  .ct{ fill:var(--grey-600); font:10px 'IBM Plex Mono',monospace; }
+  .legend{ display:flex; flex-wrap:wrap; gap:6px 16px; margin:10px 4px 4px; font-family:'IBM Plex Mono',monospace; font-size:11px; color:var(--grey-600); }
+  .legend i{ display:inline-block; width:18px; height:0; border-top:3px solid; vertical-align:middle; margin-right:6px; }
+  .legend i.box{ height:10px; border:0; background:var(--band); }
+  .tip{
+    position:absolute; pointer-events:none; background:#fff; border:1px solid var(--ink); border-radius:var(--radius);
+    padding:8px 10px; font-family:'IBM Plex Mono',monospace; font-size:11px; line-height:1.5; white-space:nowrap; display:none; z-index:2;
+  }
+  .tip b{ font-family:'Inter',sans-serif; font-size:12px; }
+
+  .table-scroll{ overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:thin; scrollbar-color:var(--grey-300) transparent; }
+  table{ width:100%; border-collapse:collapse; }
+  thead th{
+    text-align:left; font-family:'IBM Plex Mono',monospace; font-size:11px; letter-spacing:.08em; text-transform:uppercase;
+    color:var(--grey-600); font-weight:500; padding:14px 6px 10px; border-bottom:1px solid var(--grey-300); white-space:nowrap;
+  }
+  thead th.num, td.num{ text-align:right; }
+  tbody td{ padding:8px 6px; border-bottom:1px solid var(--grey-300); font-size:14px; white-space:nowrap; }
+  td.num{ font-family:'IBM Plex Mono',monospace; font-size:13px; }
+  tr.cur td{ font-weight:600; }
+
+  .footer{ margin-top:36px; display:flex; justify-content:space-between; font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--grey-600); flex-wrap:wrap; gap:6px; }
+  .footer-note{ margin-top:10px; padding-top:10px; border-top:1px solid var(--grey-300); font-size:12px; line-height:1.5; color:var(--grey-600); }
+  .footer-note a{ color:var(--grey-600); }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">Munotstadt <span>Meteo</span></div>
+  <nav class="tabs">
+    <a href="index.html">Übersicht</a>
+    <a href="forecast.html">Forecast</a>
+    <a href="snow.html" class="active">Schnee</a>
+    <a href="sommer.html">Sommervergleich</a>
+  </nav>
+</header>
+
+<main>
+  <div id="content"><div class="empty">Lade Schneedaten…</div></div>
+
+  <div class="footer">
+    <span>Schneehöhen SLF · Graubünden / Engadin</span>
+    <span id="meta">—</span>
+  </div>
+  <div class="footer-note">
+    Quelle: <a href="https://www.slf.ch" target="_blank" rel="noopener">WSL-Institut für Schnee- und Lawinenforschung SLF</a>,
+    manuelle Messfelder (Study Plots), täglich am Morgen gemessen. Daten in Cloudflare D1, Abfrage live über Pages Functions.
+    Die Saison folgt dem hydrologischen Jahr (1. Oktober bis 31. Juli dargestellt). Band und Median beziehen sich auf die letzten zehn abgeschlossenen
+    Saisons; Tage ohne Messung fliessen nicht in die Statistik ein. Schneehöhe in cm.
+  </div>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const DAYMS = 86400000;
+const SEASON_DAYS = 304; // 1.10. bis 31.7.
+const MONTHS = ['Okt','Nov','Dez','Jan','Feb','Mär','Apr','Mai','Jun','Jul'];
+const ymd = s => { const [y,m,d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+const fmtDate = s => { const [y,m,d] = s.split('-'); return `${+d}.${+m}.${y}`; };
+const hyOf = s => { const [y,m] = s.split('-').map(Number); return m >= 10 ? y : y - 1; };
+const idxOf = s => Math.round((ymd(s) - Date.UTC(hyOf(s), 9, 1)) / DAYMS);
+const seasonLabel = hy => `${hy}/${String(hy + 1).slice(2)}`;
+const median = a => { const b = a.slice().sort((x, y) => x - y), n = b.length; return n % 2 ? b[(n - 1) / 2] : (b[n / 2 - 1] + b[n / 2]) / 2; };
+const dateOfIdx = (hy, i) => new Date(Date.UTC(hy, 9, 1) + i * DAYMS).toISOString().slice(0, 10);
+const f0 = v => v == null ? '–' : Math.round(v);
+
+let stations = [], current = null, cache = {};
+
+async function api(u) { const r = await fetch(u); if (!r.ok) throw new Error(u + ' → ' + r.status); return r.json(); }
+
+function cardHtml(s) {
+  const l = s.latest;
+  let sub1 = '<span>keine Daten</span>', sub2 = '';
+  if (l) {
+    const d = s.prev_hs != null && l.hs != null ? l.hs - s.prev_hs : null;
+    const cls = d > 0 ? 'up' : d < 0 ? 'down' : '';
+    sub1 = `Neu <b>${l.hn == null ? '–' : '+' + (+l.hn).toFixed(l.hn % 1 ? 1 : 0)} cm</b>`;
+    sub2 = `<span class="${cls}">${d == null ? '' : (d > 0 ? '+' : '') + Math.round(d) + ' cm zu Vortag'}</span>`;
+  }
+  return `<button class="card" data-code="${s.code}" aria-pressed="${s.code === current}">
+    <div class="nm">${s.label}</div><div class="el">${s.elevation_m} m</div>
+    <div class="hs">${l ? f0(l.hs) : '–'} <small>cm</small></div>
+    <div class="sub">${sub1}</div><div class="sub">${sub2}</div></button>`;
+}
+
+function render() {
+  $('#content').innerHTML = `<div class="cards">${stations.map(cardHtml).join('')}</div><div id="detail"><div class="empty">Lade Verlauf…</div></div>`;
+  document.querySelectorAll('.card').forEach(b => b.onclick = () => select(b.dataset.code));
+  const last = stations.map(s => s.latest?.date).filter(Boolean).sort().pop();
+  $('#meta').textContent = last ? 'Stand ' + fmtDate(last) : '—';
+}
+
+async function select(code) {
+  current = code;
+  document.querySelectorAll('.card').forEach(b => b.setAttribute('aria-pressed', b.dataset.code === code));
+  $('#detail').innerHTML = '<div class="empty">Lade Verlauf…</div>';
+  try {
+    if (!cache[code]) cache[code] = (await api('/api/snow?station=' + code)).rows;
+    detail(code, cache[code]);
+  } catch (e) { $('#detail').innerHTML = `<div class="error">${e.message}</div>`; }
+}
+
+function detail(code, rows) {
+  const st = stations.find(s => s.code === code);
+  // Saisons: hy -> Array(SEASON_DAYS) mit HS bzw. HN
+  const seasons = {};
+  for (const [d, hs, hn] of rows) {
+    const hy = hyOf(d), i = idxOf(d);
+    if (i < 0 || i >= SEASON_DAYS) continue;
+    const s = seasons[hy] || (seasons[hy] = { hs: new Array(SEASON_DAYS).fill(null), hn: new Array(SEASON_DAYS).fill(null) });
+    s.hs[i] = hs; s.hn[i] = hn;
+  }
+  const now = new Date(), curHy = now.getUTCMonth() >= 9 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
+  const past = Object.keys(seasons).map(Number).filter(y => y < curHy).sort((a, b) => b - a).slice(0, 10);
+  if (!past.length && !seasons[curHy]) { $('#detail').innerHTML = '<div class="empty">Noch keine Daten in D1 (Backfill ausstehend).</div>'; return; }
+
+  const stat = [];
+  for (let i = 0; i < SEASON_DAYS; i++) {
+    const v = past.map(y => seasons[y].hs[i]).filter(x => x != null);
+    stat.push(v.length >= 3 ? { min: Math.min(...v), max: Math.max(...v), med: median(v) } : null);
+  }
+  const cur = seasons[curHy] ? seasons[curHy].hs : new Array(SEASON_DAYS).fill(null);
+  const prev = seasons[curHy - 1] ? seasons[curHy - 1].hs : null;
+
+  // Vergleich heute mit Median
+  const l = st.latest; let cmp = '';
+  if (l) {
+    const s = stat[idxOf(l.date)];
+    if (s) cmp = ` · Median ${seasonLabel(past.at(-1))}–${seasonLabel(past[0])}: ${Math.round(s.med)} cm`;
+  }
+
+  $('#detail').innerHTML = `
+    <div class="subsection-heading"><h2>${st.label} <span class="stand-badge">${st.elevation_m} m · ${l ? fmtDate(l.date) : ''}${cmp}</span></h2></div>
+    <div class="chart-wrap" id="cw"><svg id="chart"></svg><div class="tip" id="tip"></div></div>
+    <div class="legend">
+      <span><i style="border-color:var(--red)"></i>Saison ${seasonLabel(curHy)}</span>
+      ${prev ? `<span><i style="border-color:var(--ink);border-top-style:dashed;border-top-width:2px"></i>${seasonLabel(curHy - 1)}</span>` : ''}
+      <span><i style="border-color:var(--snow);border-top-width:2px"></i>Median 10 Saisons</span>
+      <span><i class="box"></i>Min–Max 10 Saisons</span>
+    </div>
+    <div class="history-title">Saisons im Vergleich</div>
+    <div class="table-scroll"><table><thead><tr>
+      <th>Saison</th><th class="num">Max. HS</th><th>Datum</th><th class="num">Tage mit Schnee</th><th class="num">Neuschnee Σ</th><th class="num">Messtage</th>
+    </tr></thead><tbody>${[curHy, ...past].filter(y => seasons[y]).map(y => seasonRow(y, seasons[y], y === curHy)).join('')}</tbody></table></div>`;
+
+  chart(curHy, cur, prev, stat);
+}
+
+function seasonRow(hy, s, isCur) {
+  let mx = null, mi = -1, days = 0, n = 0, sum = 0;
+  s.hs.forEach((v, i) => { if (v == null) return; n++; if (v >= 1) days++; if (mx == null || v > mx) { mx = v; mi = i; } });
+  s.hn.forEach(v => { if (v != null) sum += v; });
+  return `<tr class="${isCur ? 'cur' : ''}"><td>${seasonLabel(hy)}${isCur ? ' (laufend)' : ''}</td><td class="num">${f0(mx)} cm</td>
+    <td>${mi >= 0 ? fmtDate(dateOfIdx(hy, mi)) : '–'}</td><td class="num">${days}</td><td class="num">${Math.round(sum)} cm</td><td class="num">${n}</td></tr>`;
+}
+
+function chart(curHy, cur, prev, stat) {
+  const W = 760, H = 320, L = 40, R = 12, T = 12, B = 26, iw = W - L - R, ih = H - T - B;
+  let top = 10;
+  for (const s of stat) if (s) top = Math.max(top, s.max);
+  for (const v of cur) if (v != null) top = Math.max(top, v);
+  if (prev) for (const v of prev) if (v != null) top = Math.max(top, v);
+  const step = top > 300 ? 100 : top > 150 ? 50 : top > 60 ? 20 : 10;
+  top = Math.ceil(top / step) * step;
+  const x = i => L + i / (SEASON_DAYS - 1) * iw, y = v => T + ih - v / top * ih;
+  const line = a => { let d = '', pen = false; a.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1); pen = true; }); return d; };
+
+  let g = '';
+  for (let v = 0; v <= top; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#d8d8d8"/><text class="ct" x="${L - 6}" y="${y(v) + 3}" text-anchor="end">${v}</text>`;
+  MONTHS.forEach((m, k) => {
+    const mo = (9 + k) % 12, yr = curHy + (9 + k >= 12 ? 1 : 0);
+    const i = Math.round((Date.UTC(yr, mo, 1) - Date.UTC(curHy, 9, 1)) / DAYMS);
+    g += `<line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${T + ih}" stroke="#e6e6e6"/><text class="ct" x="${x(i) + 3}" y="${H - 8}">${m}</text>`;
+  });
+
+  // Band
+  let up = '', lo = '', started = false;
+  const pts = stat.map((s, i) => s && { i, s }).filter(Boolean);
+  if (pts.length) {
+    up = pts.map((p, k) => (k ? 'L' : 'M') + x(p.i).toFixed(1) + ' ' + y(p.s.max).toFixed(1)).join('');
+    lo = pts.slice().reverse().map(p => 'L' + x(p.i).toFixed(1) + ' ' + y(p.s.min).toFixed(1)).join('');
+    g += `<path d="${up}${lo}Z" fill="var(--band)" opacity=".8"/>`;
+    g += `<path d="${line(stat.map(s => s && s.med))}" fill="none" stroke="var(--snow)" stroke-width="1.8"/>`;
+  }
+  if (prev) g += `<path d="${line(prev)}" fill="none" stroke="var(--ink)" stroke-width="1.4" stroke-dasharray="4 3"/>`;
+  g += `<path d="${line(cur)}" fill="none" stroke="var(--red)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`;
+  g += `<line id="cx" y1="${T}" y2="${T + ih}" stroke="var(--ink)" stroke-width="1" style="display:none"/><rect id="ov" x="${L}" y="${T}" width="${iw}" height="${ih}" fill="transparent"/>`;
+
+  const svg = $('#chart');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = g;
+
+  const tip = $('#tip'), cx = $('#cx'), wrap = $('#cw');
+  const show = ev => {
+    const r = svg.getBoundingClientRect();
+    const px = (ev.clientX - r.left) / r.width * W;
+    const i = Math.max(0, Math.min(SEASON_DAYS - 1, Math.round((px - L) / iw * (SEASON_DAYS - 1))));
+    cx.setAttribute('x1', x(i)); cx.setAttribute('x2', x(i)); cx.style.display = '';
+    const s = stat[i];
+    tip.innerHTML = `<b>${fmtDate(dateOfIdx(curHy, i)).slice(0, -5)}</b><br>` +
+      `<span style="color:var(--red)">${seasonLabel(curHy)}: ${f0(cur[i])} cm</span><br>` +
+      (prev ? `${seasonLabel(curHy - 1)}: ${f0(prev[i])} cm<br>` : '') +
+      (s ? `Median: ${Math.round(s.med)} cm<br>Min–Max: ${Math.round(s.min)}–${Math.round(s.max)} cm` : 'Median: –');
+    tip.style.display = 'block';
+    const wr = wrap.getBoundingClientRect(), tx = ev.clientX - wr.left;
+    tip.style.left = (tx > wr.width / 2 ? tx - tip.offsetWidth - 12 : tx + 12) + 'px';
+    tip.style.top = '16px';
+  };
+  const ov = $('#ov');
+  ov.addEventListener('pointermove', show);
+  ov.addEventListener('pointerdown', show);
+  ov.addEventListener('pointerleave', () => { tip.style.display = 'none'; cx.style.display = 'none'; });
+}
+
+(async () => {
+  try {
+    stations = (await api('/api/snow')).stations;
+    if (!stations.length) { $('#content').innerHTML = '<div class="empty">Keine Stationen konfiguriert.</div>'; return; }
+    current = stations[0].code;
+    render();
+    select(current);
+  } catch (e) { $('#content').innerHTML = `<div class="error">${e.message}</div>`; }
+})();
+</script>
+<script src="https://munotstadt.github.io/db_admin/assets/improvements-button.js" data-app="meteo" data-position="left"></script>
+</body>
+</html>
