@@ -1,18 +1,25 @@
-// Cloudflare Worker "meteo_snow_import"
+// Cloudflare Worker "meteosnowimport"
 // Holt Schneehöhen (HS), Neuschnee (HN_1D) und Wasserwert (HNW_1D) der manuellen SLF-Messfelder
 // (Study Plots) und legt sie in D1 (Binding DB, Tabelle meteo_snow_daily) ab.
 //
 //  - Cron (alle 3 h): letzte 7 Tage pro aktiver Station über die SLF Measurement API
+//      source='study_plot' (manuelle Messfelder) und source='imis' (automatische Stationen)
 //  - GET /backfill?station=7ZU0&since=2016-10-01[&dry=1]
 //      lädt die komplette Stationsdatei von measurement-data.slf.ch und schreibt ab "since".
 //      dry=1 schreibt nichts und zeigt nur eine Vorschau (ohne Auth).
-//      Schreibend nur mit Header "Authorization: Bearer <SNOW_ADMIN_TOKEN>" (Secret).
+//      Schreibend nur mit Header "Authorization: Bearer <SNOW_ADMIN_TOKEN>" oder ?token=<SNOW_ADMIN_TOKEN> (Secret).
 //      station=all verarbeitet alle aktiven Stationen nacheinander.
 //
 // Datenquelle: WSL-Institut für Schnee- und Lawinenforschung SLF (https://www.slf.ch)
 
 const API = "https://measurement-api.slf.ch/public/api/study-plot/station";
+const IMIS_API = "https://measurement-api.slf.ch/public/api/imis/daily-snow";
 const FILES = "https://measurement-data.slf.ch/study-plot/data/by_station";
+const IMIS_FILES = "https://measurement-data.slf.ch/imis/data/daily_snow_values/daily_snow_by_station";
+const fileUrl = (st) =>
+  st.source === "imis"
+    ? `${IMIS_FILES}/daily_snow_${encodeURIComponent(st.code)}.csv`
+    : `${FILES}/${encodeURIComponent(st.code)}.csv`;
 const CHUNK = 400; // Zeilen pro INSERT (JSON-Parameter bleibt weit unter den D1-Limits)
 
 const num = (v) => {
@@ -65,13 +72,16 @@ async function upsert(env, code, rows) {
 }
 
 async function activeStations(env) {
-  const { results } = await env.DB.prepare("SELECT code FROM meteo_snow_stations WHERE active=1 ORDER BY sort_order").all();
-  return results.map((r) => r.code);
+  const { results } = await env.DB.prepare("SELECT code, source FROM meteo_snow_stations WHERE active=1 ORDER BY sort_order").all();
+  return results;
 }
 
 async function importRecent(env) {
   const report = {};
-  for (const code of await activeStations(env)) {
+  const stations = await activeStations(env);
+
+  // Manuelle Messfelder: je Station
+  for (const { code } of stations.filter((x) => x.source !== "imis")) {
     try {
       const res = await fetch(`${API}/${encodeURIComponent(code)}/measurements?period_in_days=7`);
       if (!res.ok) throw new Error("HTTP " + res.status);
@@ -86,11 +96,31 @@ async function importRecent(env) {
       report[code] = "Fehler: " + e.message;
     }
   }
+
+  // IMIS: ein Aufruf für alle Stationen, danach filtern
+  const imis = stations.filter((x) => x.source === "imis").map((x) => x.code);
+  if (imis.length) {
+    try {
+      const res = await fetch(`${IMIS_API}?period_in_days=7`);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const js = await res.json();
+      const by = new Map(imis.map((c) => [c, new Map()]));
+      for (const m of js) {
+        const days = by.get(m.station_code);
+        const d = dateOf(m.measure_date);
+        if (days && d) days.set(d, { d, hs: num(m.HS), hn: num(m.HN_1D), hw: null });
+      }
+      for (const [code, days] of by) report[code] = await upsert(env, code, [...days.values()]);
+    } catch (e) {
+      for (const c of imis) report[c] = "Fehler: " + e.message;
+    }
+  }
   return report;
 }
 
-async function backfillOne(env, code, since, dry) {
-  const res = await fetch(`${FILES}/${encodeURIComponent(code)}.csv`);
+async function backfillOne(env, st, since, dry) {
+  const code = st.code;
+  const res = await fetch(fileUrl(st));
   if (!res.ok) throw new Error(`${code}: HTTP ${res.status}`);
   const rows = parseCsv(await res.text()).filter((r) => r.d >= since);
   if (dry) {
@@ -110,20 +140,26 @@ export default {
       const { results } = await env.DB.prepare(
         "SELECT station_code, COUNT(*) n, MIN(obs_date) first, MAX(obs_date) last FROM meteo_snow_daily GROUP BY station_code"
       ).all();
-      return Response.json({ worker: "meteo_snow_import", stations: results });
+      return Response.json({ worker: "meteosnowimport", stations: results });
     }
 
     const dry = url.searchParams.get("dry") === "1";
     if (!dry) {
-      const ok = env.SNOW_ADMIN_TOKEN && req.headers.get("authorization") === `Bearer ${env.SNOW_ADMIN_TOKEN}`;
+      const given = req.headers.get("authorization")?.replace(/^Bearer /, "") || url.searchParams.get("token");
+      const ok = env.SNOW_ADMIN_TOKEN && given === env.SNOW_ADMIN_TOKEN;
       if (!ok) return new Response("unauthorized", { status: 401 });
     }
     const station = url.searchParams.get("station") || "all";
     const since = url.searchParams.get("since") || `${new Date().getUTCFullYear() - 11}-10-01`;
     try {
-      const codes = station === "all" ? await activeStations(env) : [station];
+      let list = await activeStations(env);
+      if (station !== "all") list = list.filter((x) => x.code === station);
+      if (!list.length) return Response.json({ error: "Station unbekannt oder inaktiv: " + station }, { status: 404 });
       const out = [];
-      for (const c of codes) out.push(await backfillOne(env, c, since, dry));
+      for (const st of list) {
+        try { out.push(await backfillOne(env, st, since, dry)); }
+        catch (e) { out.push({ code: st.code, error: e.message }); }
+      }
       return Response.json({ dry, since, result: out });
     } catch (e) {
       return Response.json({ error: e.message }, { status: 500 });

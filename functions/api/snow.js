@@ -21,7 +21,7 @@ export async function onRequestGet({ request, env }) {
     }
 
     const { results } = await env.DB.prepare(
-      `SELECT s.code, s.label, s.elevation_m,
+      `SELECT s.code, s.label, s.elevation_m, s.lat, s.lon, s.source,
               (SELECT obs_date FROM meteo_snow_daily d WHERE d.station_code=s.code AND d.hs_cm IS NOT NULL ORDER BY obs_date DESC LIMIT 1) AS d0,
               (SELECT hs_cm FROM meteo_snow_daily d WHERE d.station_code=s.code AND d.hs_cm IS NOT NULL ORDER BY obs_date DESC LIMIT 1) AS hs0,
               (SELECT hn_1d_cm FROM meteo_snow_daily d WHERE d.station_code=s.code AND d.hs_cm IS NOT NULL ORDER BY obs_date DESC LIMIT 1) AS hn0,
@@ -31,7 +31,7 @@ export async function onRequestGet({ request, env }) {
     return Response.json(
       {
         stations: results.map((r) => ({
-          code: r.code, label: r.label, elevation_m: r.elevation_m,
+          code: r.code, label: r.label, elevation_m: r.elevation_m, lat: r.lat, lon: r.lon, source: r.source,
           latest: r.d0 ? { date: r.d0, hs: r.hs0, hn: r.hn0 } : null, prev_hs: r.hs1,
         })),
       },

@@ -6,6 +6,7 @@
 <title>Munotstadt Meteo · Schnee</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
 
@@ -76,6 +77,8 @@
   td.num{ font-family:'IBM Plex Mono',monospace; font-size:13px; }
   tr.cur td{ font-weight:600; }
 
+  #map{ height:340px; border:1px solid var(--grey-300); border-radius:var(--radius); background:var(--grey-100); z-index:0; }
+  .leaflet-tooltip.stn{ font-family:'IBM Plex Mono',monospace; font-size:11px; }
   .footer{ margin-top:36px; display:flex; justify-content:space-between; font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--grey-600); flex-wrap:wrap; gap:6px; }
   .footer-note{ margin-top:10px; padding-top:10px; border-top:1px solid var(--grey-300); font-size:12px; line-height:1.5; color:var(--grey-600); }
   .footer-note a{ color:var(--grey-600); }
@@ -102,12 +105,13 @@
   </div>
   <div class="footer-note">
     Quelle: <a href="https://www.slf.ch" target="_blank" rel="noopener">WSL-Institut für Schnee- und Lawinenforschung SLF</a>,
-    manuelle Messfelder (Study Plots), täglich am Morgen gemessen. Daten in Cloudflare D1, Abfrage live über Pages Functions.
+    manuelle Messfelder (Study Plots, täglich am Morgen gemessen) und automatische IMIS-Stationen (Tageswert 06 UTC, Neuschnee modelliert). Karte: © swisstopo. Daten in Cloudflare D1, Abfrage live über Pages Functions.
     Die Saison folgt dem hydrologischen Jahr (1. Oktober bis 31. Juli dargestellt). Band und Median beziehen sich auf die letzten zehn abgeschlossenen
     Saisons; Tage ohne Messung fliessen nicht in die Statistik ein. Schneehöhe in cm.
   </div>
 </main>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const DAYMS = 86400000;
@@ -122,7 +126,7 @@ const median = a => { const b = a.slice().sort((x, y) => x - y), n = b.length; r
 const dateOfIdx = (hy, i) => new Date(Date.UTC(hy, 9, 1) + i * DAYMS).toISOString().slice(0, 10);
 const f0 = v => v == null ? '–' : Math.round(v);
 
-let stations = [], current = null, cache = {};
+let stations = [], current = null, cache = {}, map = null;
 
 async function api(u) { const r = await fetch(u); if (!r.ok) throw new Error(u + ' → ' + r.status); return r.json(); }
 
@@ -136,7 +140,7 @@ function cardHtml(s) {
     sub2 = `<span class="${cls}">${d == null ? '' : (d > 0 ? '+' : '') + Math.round(d) + ' cm zu Vortag'}</span>`;
   }
   return `<button class="card" data-code="${s.code}" aria-pressed="${s.code === current}">
-    <div class="nm">${s.label}</div><div class="el">${s.elevation_m} m</div>
+    <div class="nm">${s.label}</div><div class="el">${s.elevation_m} m${s.source === 'imis' ? ' · IMIS' : ''}</div>
     <div class="hs">${l ? f0(l.hs) : '–'} <small>cm</small></div>
     <div class="sub">${sub1}</div><div class="sub">${sub2}</div></button>`;
 }
@@ -196,12 +200,33 @@ function detail(code, rows) {
       <span><i style="border-color:var(--snow);border-top-width:2px"></i>Median 10 Saisons</span>
       <span><i class="box"></i>Min–Max 10 Saisons</span>
     </div>
+    <div class="history-title">Lage der Station</div>
+    <div id="map"></div>
     <div class="history-title">Saisons im Vergleich</div>
     <div class="table-scroll"><table><thead><tr>
       <th>Saison</th><th class="num">Max. HS</th><th>Datum</th><th class="num">Tage mit Schnee</th><th class="num">Neuschnee Σ</th><th class="num">Messtage</th>
     </tr></thead><tbody>${[curHy, ...past].filter(y => seasons[y]).map(y => seasonRow(y, seasons[y], y === curHy)).join('')}</tbody></table></div>`;
 
   chart(curHy, cur, prev, stat);
+  drawMap(st);
+}
+
+function drawMap(st) {
+  if (map) { map.remove(); map = null; }
+  if (typeof L === 'undefined' || st.lat == null) { $('#map').innerHTML = '<div class="empty">Karte nicht verfügbar.</div>'; return; }
+  map = L.map('map', { scrollWheelZoom: false }).setView([st.lat, st.lon], 12);
+  L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg', {
+    maxZoom: 17, attribution: '&copy; <a href="https://www.swisstopo.admin.ch" target="_blank" rel="noopener">swisstopo</a>'
+  }).addTo(map);
+  for (const o of stations) {
+    if (o.lat == null) continue;
+    const sel = o.code === st.code;
+    const m = L.circleMarker([o.lat, o.lon], {
+      radius: sel ? 9 : 6, color: '#fff', weight: 2, fillColor: sel ? '#E30613' : '#1a1a1a', fillOpacity: 1
+    }).addTo(map);
+    m.bindTooltip(`${o.label} · ${o.elevation_m} m`, { permanent: sel, direction: 'top', offset: [0, -8], className: 'stn' });
+    if (!sel) m.on('click', () => select(o.code));
+  }
 }
 
 function seasonRow(hy, s, isCur) {

@@ -1,4 +1,4 @@
-name = "meteo_snow_import"
+name = "meteosnowimport"
 main = "index.js"
 compatibility_date = "2026-09-01"
 
